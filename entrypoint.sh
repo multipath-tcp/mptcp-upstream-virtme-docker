@@ -2026,14 +2026,21 @@ _print_summary_header() {
 	echo
 }
 
-_print_perf_tests() {
-	local json="${RESULTS_DIR}/perf.json" errors
+# from the file written by perf.py
+_get_perf_missing() {
+	if [ ! -s "${RESULTS_DIR}/perf.json" ]; then
+		echo "no results"
+	fi
+}
 
-	# written by perf.py
-	if [ -s "${json}" ]; then
+_print_perf_tests() {
+	local json="${RESULTS_DIR}/perf.json" missing errors
+
+	missing="$(_get_perf_missing)"
+	if [ -z "${missing}" ]; then
 		echo "ok has results"
 	else
-		echo "not ok no results"
+		echo "not ok ${missing}"
 	fi
 
 	echo
@@ -2130,9 +2137,6 @@ _print_tests_result() {
 
 _print_failed_tests() {
 	local t
-
-	# e.g. with the perf tests: the failed ones are in the summary
-	ls "${RESULTS_DIR}"/*.tap &>/dev/null || return 0
 
 	echo
 	_print_line
@@ -2320,7 +2324,21 @@ analyze_perf() {
 
 	_analyze_start "${1}"
 	_print_perf_tests | tee -a "${TESTS_SUMMARY}"
-	_analyze_failed_tests
+	echo -ne "${COLOR_RESET}\n${COLOR_RED}"
+
+	local fails
+	fails="$(_get_failed_tests | paste -s -d ' ')"
+	if [ -n "${fails}" ]; then
+		_register_issue "Unstable" "${fails}"
+		EXIT_STATUS=42
+	fi
+
+	local missing
+	missing="$(_get_perf_missing)"
+	if [ -n "${missing}" ]; then
+		_register_issue "Critical" "${missing}"
+		EXIT_STATUS=1
+	fi
 
 	local improvs
 	improvs="$(cat "${RESULTS_DIR}"/*/*/improvement.txt 2>/dev/null | wc -l)"
