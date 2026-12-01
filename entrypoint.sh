@@ -386,12 +386,12 @@ setup_env() {
 	# this docker image
 	git config --global --replace-all safe.directory "${KERNEL_SRC}" || true
 
-	# Set a name, just in case for automations
-	git config --global user.name "MPTCP Virtme Docker"
-	git config --global user.email "DO-NOT@SEND.THIS"
+	# Set a name, just in case for automations, if not locked by another VM
+	git config --global user.name "MPTCP Virtme Docker" || true
+	git config --global user.email "DO-NOT@SEND.THIS" || true
 
 	# Avoid a long advice
-	git config --global advice.detachedHead false
+	git config --global advice.detachedHead false || true
 
 	mkdir -p "/root/.config/gdb"
 	echo "add-auto-load-safe-path ${KERNEL_SRC}/scripts/gdb/vmlinux-gdb.py" \
