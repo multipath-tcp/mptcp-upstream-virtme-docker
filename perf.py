@@ -195,6 +195,14 @@ def get_args_parser():
     )
 
     parser.add_argument(
+        "--merge",
+        nargs="+",
+        metavar="DIR",
+        help="Only regroup the results from these log directories, one per part,"
+        " in order, e.g. after having used --parallel K/N on different hosts",
+    )
+
+    parser.add_argument(
         "--mode",
         "-m",
         action="store",
@@ -347,7 +355,7 @@ def run_parts(args, ep):
         elif arg not in ("--build", "-b") and not arg.startswith("--json="):
             argv.append(arg)
     cid = int(os.environ.get("INPUT_VSOCK_CID", "3"))
-    procs = []
+    procs, log_dirs = [], []
     for k in range(1, parts + 1):
         log_dir = os.path.join(args.log_dir, f"part-{k}")
         shutil.rmtree(log_dir, ignore_errors=True)
@@ -358,34 +366,47 @@ def run_parts(args, ep):
         }
         cmd = [sys.executable, __file__, *argv, "--parallel", f"{k}/{parts}"]
         procs.append(subprocess.Popen([*cmd, "--log-dir", log_dir], env=env))
+        log_dirs.append(log_dir)
     # e.g. Ctrl+C: stopped by the parts, then their results are regrouped
     signal.signal(signal.SIGINT, signal.SIG_IGN)
 
+    rcs = [proc.wait() for proc in procs]
+    logger.info(f"Parts ended, exit codes: {rcs}")
+    results, missing = merge_parts(args, ep, log_dirs)
+    for log_dir in log_dirs:
+        shutil.rmtree(log_dir)
+
+    exit = 1 if missing else min((rc for rc in rcs if rc > 0), default=0)
+    return results, missing, exit
+
+
+# same dirs and results as without the parts
+def merge_parts(args, ep, log_dirs):
     results = {}
     suite_dirs = set()
-    exit = 0
-    for k, proc in enumerate(procs, start=1):
-        rc = proc.wait()
-        log_dir = os.path.join(args.log_dir, f"part-{k}")
+    missing = []
+    for k, log_dir in enumerate(log_dirs, start=1):
         try:
             with open(os.path.join(log_dir, "perf.json")) as f:
                 for suite, tests in json.load(f).items():
                     results.setdefault(suite, {}).update(tests)
         except (OSError, ValueError):
-            logger.error(f"Part {k}/{parts}: no results ({rc})")
-            rc = 1
-        if rc > 0 and (exit == 0 or rc < exit):
-            exit = rc
+            missing.append(f"{k}/{len(log_dirs)}")
+            logger.error(f"Part {missing[-1]}: no results")
 
-        # same dirs as without the parts: one per suite, replacing older ones
-        for suite in os.listdir(log_dir):
-            src, dst = os.path.join(log_dir, suite), os.path.join(args.log_dir, suite)
+        # one dir per suite, replacing older ones
+        for src in glob.glob(os.path.join(log_dir, "*")):
+            suite = os.path.basename(src)
+            dst = os.path.join(args.log_dir, suite)
             if os.path.isdir(src):
                 if suite not in suite_dirs:
                     shutil.rmtree(dst, ignore_errors=True)
                     suite_dirs.add(suite)
                 shutil.copytree(src, dst, dirs_exist_ok=True)
-        shutil.rmtree(log_dir)
+
+    # for 'analyze' in entrypoint.sh: empty if nothing is missing
+    with open(os.path.join(args.log_dir, "missing.txt"), "w") as f:
+        f.writelines(f"{part}\n" for part in missing)
 
     # in order, as without the parts, with the outliers, e.g. for --json
     results = {
@@ -398,7 +419,7 @@ def run_parts(args, ep):
             with open(path) as f:
                 ep.outliers += f.read().splitlines()
 
-    return results, exit
+    return results, missing
 
 
 def add_infos(results, infos):
@@ -439,6 +460,10 @@ def main():
 
     if args.parallel and args.test_only:
         arg_parser.error("--parallel cannot be used with --test-only")
+
+    # the content of --log-dir is replaced
+    if args.merge and args.log_dir in map(os.path.realpath, args.merge):
+        arg_parser.error("--merge cannot be used with a part in --log-dir")
 
     if args.reg_reset:
         if not args.reg_dir:
@@ -530,12 +555,17 @@ def main():
         only_ids = parallel_ids(configs, *args.parallel)
 
     results = {}
+    missing = []
     exit = 0
     id = 1
     suites = zip(args.config, configs, only_ids, strict=True)
+    if args.merge:
+        results, missing = merge_parts(args, ep, args.merge)
+        exit = 1 if missing else 0
+        suites = []
     # all the parts at the same time, except to check the results again: no VMs
-    if args.parallel and not args.parallel[0] and not ep.reuse:
-        results, exit = run_parts(args, ep)
+    elif args.parallel and not args.parallel[0] and not ep.reuse:
+        results, missing, exit = run_parts(args, ep)
         suites = []
     for conf_file, config, ids in suites:
         # with a timeout, the next tests are still reported
@@ -550,6 +580,10 @@ def main():
         id += 1
 
     signal.alarm(0)
+
+    if missing and not results:
+        logger.fatal("No results at all")
+        sys.exit(1)
 
     # keep the results of the suites that have not been checked again
     if args.reg_only or args.validation_only:
@@ -568,10 +602,12 @@ def main():
         if args.json_only_fails:
             results = only_fails(results)
 
-        if args.info or ep.outliers:
+        if args.info or ep.outliers or missing:
             results = {"results": results}
             if args.info:
                 add_infos(results, args.info)
+            if missing:
+                results["error"] = f"no results: part(s) {' '.join(missing)}"
             # also when filtering: to be reviewed, e.g. for passing tests
             if ep.outliers:
                 results["outliers"] = "\n".join(ep.outliers)

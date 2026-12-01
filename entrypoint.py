@@ -127,7 +127,8 @@ class Entrypoint:
         self.hosts = {}
         # e.g. parts of the tests running in parallel here: not the same bridges
         self.br_suffix = os.environ.get("PERF_BRIDGE_SUFFIX", "")
-        self.git_sha = self.cmd.output("git rev-parse HEAD", fatal=False)
+        # e.g. only regrouping results: maybe not in a git repo
+        self.git_sha = self.cmd.output("git rev-parse HEAD 2>/dev/null || echo Unknown")
         self.stopped = False
         self.interrupted = False
         self.graceful = False

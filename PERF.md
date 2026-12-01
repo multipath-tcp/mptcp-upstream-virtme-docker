@@ -196,7 +196,9 @@ comparisons, fewer false positives.
 **Note**: on a powerful host, `--parallel N` runs the tests in `N` parts at the
 same time, then regroups their results. Each part has its own VMs, with VSOCK
 CIDs starting from `INPUT_VSOCK_CID` + 1000 per part. With `--parallel K/N`,
-only the part `K` is executed, e.g. on another host.
+only the part `K` is executed, e.g. on another host: the results of the `N`
+parts can then be regrouped with `perf-merge <mode>`, followed by the results
+directory of each part, in order.
 
 ## Adapting the regressions
 

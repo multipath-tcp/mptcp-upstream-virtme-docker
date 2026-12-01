@@ -14,7 +14,7 @@ CID = 3
 
 # Markers used by 'analyze' in entrypoint.sh to separate the boot, the tests,
 # and the shutdown in the VMs output: see VIRTME_SCRIPT_START (overridden in
-# go_perf) and VIRTME_SCRIPT_END there.
+# analyze_perf) and VIRTME_SCRIPT_END there.
 MARKER_START = "Starting the perf tests"
 MARKER_END = "__VIRTME_END__"
 

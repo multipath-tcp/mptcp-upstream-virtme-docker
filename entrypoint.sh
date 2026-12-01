@@ -45,6 +45,11 @@ is_parallel_run() {
 		[ "${INPUT_VSOCK_CID}" != "${DEFAULT_VSOCK_CID}" ]
 }
 
+# only to regroup results: no VM, and no need to have the source code
+is_perf_merge() {
+	[ "${INPUT_MODE}" = "perf-merge" ]
+}
+
 # The behaviour can be changed with 'input' env var
 : "${INPUT_CCACHE_MAXSIZE:=2G}"
 : "${INPUT_CCACHE_DIR:=""}"
@@ -530,6 +535,11 @@ setup_env() {
 	LCOV_FILE="${RESULTS_DIR}/kernel.lcov"
 	LCOV_TXT="${RESULTS_DIR}/coverage.txt"
 	LCOV_HTML="${RESULTS_DIR}/lcov"
+
+	if is_perf_merge; then
+		log_section_end
+		return
+	fi
 
 	KVERSION=$(make -C "${KERNEL_SRC}" -s kernelversion) ## 5.17.0 or 5.17.0-rc8
 	KVER_MAJ=${KVERSION%%.*}                             ## 5
@@ -1950,6 +1960,12 @@ _get_ref() {
 }
 
 decode_stacktrace() {
+	# e.g. with perf-merge: decoded in the summary of the part
+	if [ ! -f "${VIRTME_BUILD_DIR}/vmlinux" ]; then
+		cat
+		return
+	fi
+
 	./scripts/decode_stacktrace.sh "${VIRTME_BUILD_DIR}/vmlinux" "${KERNEL_SRC}" "${VIRTME_BUILD_DIR}/.virtme_mods"
 }
 
@@ -2026,10 +2042,12 @@ _print_summary_header() {
 	echo
 }
 
-# from the file written by perf.py
+# from the files written by perf.py
 _get_perf_missing() {
 	if [ ! -s "${RESULTS_DIR}/perf.json" ]; then
 		echo "no results"
+	elif [ -s "${RESULTS_DIR}/missing.txt" ]; then
+		echo "no results from part(s) $(paste -s -d ' ' "${RESULTS_DIR}/missing.txt")"
 	fi
 }
 
@@ -2219,7 +2237,8 @@ _analyze_serial() {
 		_register_issue "Critical" "${name}$(_get_call_trace_status)"
 		EXIT_STATUS=1
 
-		if is_ci && [ ! -f "${RESULTS_DIR}/vmlinux.zstd" ]; then
+		if is_ci && [ -f "${VIRTME_BUILD_DIR}/vmlinux" ] &&
+			[ ! -f "${RESULTS_DIR}/vmlinux.zstd" ]; then
 			zstd -19 -T0 "${VIRTME_BUILD_DIR}/vmlinux" \
 				-o "${RESULTS_DIR}/vmlinux.zstd"
 		fi
@@ -2321,6 +2340,9 @@ analyze() {
 # $1: mode
 analyze_perf() {
 	local log
+
+	# printed by hosts.py
+	VIRTME_SCRIPT_START="Starting the perf tests"
 
 	_analyze_start "${1}"
 	_print_perf_tests | tee -a "${TESTS_SUMMARY}"
@@ -2461,8 +2483,20 @@ go_perf() {
 		return
 	fi
 
-	# printed by hosts.py
-	VIRTME_SCRIPT_START="Starting the perf tests"
+	analyze_perf "${mode}"
+}
+
+# Regroup the results of all the parts, e.g. from different hosts
+# $1: mode ; $2+: results dir of each part, in order, then options for perf.py
+go_perf_merge() {
+	local mode="${1}"
+	shift
+
+	EXPECT=1
+	KEEP_RESULTS=1 # it can contain the ones of the parts
+	setup_env "${mode}"
+
+	/perf.py -m "${mode}" --log-dir "${RESULTS_DIR}" --merge "${@}" || EXIT_STATUS=$?
 
 	analyze_perf "${mode}"
 }
@@ -2618,7 +2652,7 @@ usage() {
 	echo
 	echo " - KConfig: optional kernel config: arguments for './scripts/config' or config file"
 	echo
-	echo "Usage: ${0} <make [params] | make.cross [params] | build <mode> | clean <mode> | defconfig <mode> | selftests | bpftests | cmd <command> | src <source file> | static | vm-manual | vm-auto | connect | lcov2html>"
+	echo "Usage: ${0} <make [params] | make.cross [params] | build <mode> | clean <mode> | defconfig <mode> | selftests | bpftests | cmd <command> | src <source file> | static | vm-manual | vm-auto | connect | lcov2html | perf-merge <mode> <dirs>>"
 	echo
 	echo " - make: run the make command with optional parameters"
 	echo " - make.cross: run Intel's make.cross command with optional parameters"
@@ -2635,6 +2669,7 @@ usage() {
 	echo " - connect: connect to a VM's remote shell via a VSOCK (set INPUT_VSOCK_CID for multiple VMs)."
 	echo " - gdb: connect to the GDB daemon"
 	echo " - lcov2html: generate html from lcov file (required INPUT_GCOV=1)"
+	echo " - perf-merge: regroup the results of all the parts, see the 'perf' option '--parallel K/N'"
 	echo
 	echo "This script needs to be ran from the root of kernel source code."
 	echo
@@ -2648,7 +2683,7 @@ if [ -z "${INPUT_MODE}" ]; then
 	exit 0
 fi
 
-if [ ! -s "${SELFTESTS_CONFIG}" ]; then
+if ! is_perf_merge && [ ! -s "${SELFTESTS_CONFIG}" ]; then
 	printerr "Please be at the root of kernel source code with MPTCP (Upstream) support"
 	exit 1
 fi
@@ -2813,6 +2848,9 @@ case "${INPUT_MODE}" in
 	;;
 "perf-normal" | "perf-debug")
 	go_perf "${INPUT_MODE:5}" "${@}"
+	;;
+"perf-merge")
+	go_perf_merge "${1?}" "${@:2}"
 	;;
 *)
 	set +x
