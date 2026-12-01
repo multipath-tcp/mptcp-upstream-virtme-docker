@@ -1844,7 +1844,7 @@ _had_other_issues() {
 	[ ${#OTHER_ERRORS[@]} -gt 0 ]
 }
 
-# $1: category ; $2: reason
+# $1: category: Critical, Unstable or Notice ; $2: reason
 _register_issue() {
 	local msg
 	msg="${1}: ${2}"
@@ -1863,20 +1863,27 @@ _register_issue() {
 		fi
 	fi
 
-	if _had_issues; then
-		EXIT_REASONS+=("-" "${msg}")
-	else
-		EXIT_REASONS=("${msg}")
-	fi
+	EXIT_REASONS+=("${msg}")
 }
 
 # $1: end critical ; $2: end unstable
 _print_issues() {
-	echo -n "${EXIT_REASONS[*]} "
+	local category reason sep=""
+
+	# the most important first: seen as the status, e.g. on Patchwork
+	for category in "Critical" "Unstable" "Notice"; do
+		for reason in "${EXIT_REASONS[@]}"; do
+			if [[ ${reason} == "${category}: "* ]]; then
+				echo -n "${sep}${reason}"
+				sep=" - "
+			fi
+		done
+	done
+
 	if _had_critical_issues; then
-		echo -n "${1}"
+		echo -n " ${1}"
 	else
-		echo -n "${2}"
+		echo -n " ${2}"
 	fi
 }
 
