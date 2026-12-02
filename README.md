@@ -203,7 +203,6 @@ If you run the Docker commands directly, you can use:
 ```bash
 docker run \
   -e INPUT_PACKETDRILL_NO_SYNC=1 \
-  -e INPUT_PACKETDRILL_NO_MORE_TOLERANCE=1 \
   -v /PATH/TO/packetdrill:/opt/packetdrill:rw \
   -v "${PWD}:${PWD}:rw" -w "${PWD}" -v "${PWD}/.home:/root:rw" \
   --privileged --rm -it \

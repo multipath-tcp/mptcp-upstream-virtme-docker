@@ -970,31 +970,6 @@ build_packetdrill() {
 	./configure
 	_make || rc=${?}
 
-	if [ "${INPUT_PACKETDRILL_NO_MORE_TOLERANCE}" = "1" ]; then
-		printinfo "Packetdrill: not modifying the tolerance"
-	else
-		cd ../mptcp
-		# reduce debug logs: too much
-		set_trace_off
-
-		local pf val new_val
-		for pf in $(git grep -l "^--tolerance_usecs="); do
-			# shellcheck disable=SC2013 # to filter duplicated ones
-			for val in $(grep "^--tolerance_usecs=" "${pf}" | cut -d= -f2 | sort -u); do
-				if is_mode_debug "${mode}"; then
-					# the environment can be very slow
-					new_val=$((val * 4))
-				else
-					# public CI can be quite loaded...
-					new_val=$((val * 2))
-				fi
-
-				sed -i "s/^--tolerance_usecs=${val}$/--tolerance_usecs=${new_val}/g" "${pf}"
-			done
-		done
-
-		set_trace_on
-	fi
 	cd "${old_pwd}"
 
 	log_section_end
@@ -1059,8 +1034,11 @@ run() {
 }
 
 run_expect() {
-	local mode timestamps_sec_stop no_tap=1
+	local mode timestamps_sec_stop no_tap=1 pktd_tol_mul=2
 	mode="${1}"
+
+	# packetdrill tolerance: public CI can be quite loaded, debug is very slow
+	is_mode_debug "${mode}" && pktd_tol_mul=4
 
 	if is_ci; then
 		no_tap=0 # we want subtests
@@ -1347,6 +1325,25 @@ _packetdrill_result() { local ign
 	return 1
 }
 
+# cd to a copy of the tests with more tolerance, not to modify the shared ones
+_packetdrill_cd() { local dir=/tmp/packetdrill
+	if [ "${INPUT_PACKETDRILL_NO_MORE_TOLERANCE}" = "1" ]; then
+		cd /opt/packetdrill/gtests/net/
+		return
+	fi
+
+	if [ ! -d "\${dir}" ]; then
+		mkdir "\${dir}"
+		ln -s /opt/packetdrill/gtests/net/* "\${dir}/"
+		rm "\${dir}/mptcp"
+		cp -r /opt/packetdrill/gtests/net/mptcp "\${dir}/"
+		grep -rlZ "^--tolerance_usecs=" "\${dir}/mptcp" |
+			xargs -0r perl -pi -e 's/^--tolerance_usecs=\K(\d+)/\$1 * ${pktd_tol_mul}/e'
+	fi
+
+	cd "\${dir}"
+}
+
 # \$1: pktd_dir (e.g. mptcp/dss)
 run_packetdrill_one() { local pktd_dir pktd tap rc=0
 	pktd_dir="\${1}"
@@ -1360,7 +1357,7 @@ run_packetdrill_one() { local pktd_dir pktd tap rc=0
 	_can_run "\${tap}" || return 0
 
 	log_section_start "Packetdrill Test: \${pktd}"
-	cd /opt/packetdrill/gtests/net/
+	_packetdrill_cd
 	PYTHONUNBUFFERED=1 ./packetdrill/run_all.py -t "${RESULTS_DIR}" \
 		-l -v -P \${MAX_THREADS} \${pktd_dir} || rc=\${?}
 	_packetdrill_result "${RESULTS_DIR}/\${tap}.tap" "\${tap}" || rc=\${?}
@@ -1370,7 +1367,7 @@ run_packetdrill_one() { local pktd_dir pktd tap rc=0
 }
 
 run_packetdrill_all() { local pktd_dir rc=0
-	cd /opt/packetdrill/gtests/net/
+	_packetdrill_cd
 
 	# dry run just to "heat" up the environment: the first tests are always
 	# slower, especially with a debug kernel
@@ -2455,7 +2452,7 @@ go_expect_all() {
 	# once here, not to block from each VM
 	check_source_exec_all
 
-	# packetdrill is shared by the VMs: only built once, with the 'normal' tolerance
+	# packetdrill is shared by the VMs: only built once
 	INPUT_MODE="build" "${0}" normal "${@}"
 	INPUT_MODE="build" INPUT_BUILD_SKIP_PACKETDRILL=1 "${0}" debug "${@}"
 
