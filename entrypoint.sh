@@ -2446,6 +2446,66 @@ go_vm_auto() {
 	go_vm_expect "${@}"
 }
 
+# $@: kconfig
+go_expect_all() {
+	local only=("${INPUT_RUN_TESTS_ONLY}") except=("${INPUT_RUN_TESTS_EXCEPT}")
+	local cid="${INPUT_VSOCK_CID}" logs_dir mode log i pid rc=0
+	local results=() logs=() pids=()
+
+	# once here, not to block from each VM
+	check_source_exec_all
+
+	# packetdrill is shared by the VMs: only built once, with the 'normal' tolerance
+	INPUT_MODE="build" "${0}" normal "${@}"
+	INPUT_MODE="build" INPUT_BUILD_SKIP_PACKETDRILL=1 "${0}" debug "${@}"
+
+	# all tests: the longest one in a dedicated VM
+	if [ "${VIRTME_EXEC_RUN}" = "/dev/null" ] &&
+		[ -z "${INPUT_RUN_TESTS_ONLY}${INPUT_RUN_TESTS_EXCEPT}" ]; then
+		only=("selftest_mptcp_join" "")
+		except=("" "selftest_mptcp_join")
+	fi
+
+	logs_dir="$(_get_results_dir "all")"
+	rm -rf "${logs_dir}"
+	mkdir -p "${logs_dir}"
+
+	# e.g. Ctrl+C: the VMs are stopped, then their logs and summaries are displayed
+	trap '' INT
+
+	for mode in normal debug; do
+		for i in "${!only[@]}"; do
+			[ "${#pids[@]}" -eq 0 ] || sleep 1
+			log="${mode}_${cid}.log"
+			printinfo "Start: vm auto ${mode} (CID ${cid}${only[i]:+, only ${only[i]}}${except[i]:+, except ${except[i]}}): ${log}"
+			results+=("$(INPUT_VSOCK_CID="${cid}" _get_results_dir "${mode}")")
+			INPUT_MODE="vm" \
+				INPUT_VSOCK_CID="${cid}" \
+				INPUT_NO_BLOCK=1 \
+				INPUT_BUILD_SKIP_PACKETDRILL=1 \
+				INPUT_RUN_TESTS_ONLY="${only[i]}" \
+				INPUT_RUN_TESTS_EXCEPT="${except[i]}" \
+				"${0}" auto "${mode}" "${@}" &>"${logs_dir}/${log}" </dev/null &
+			pids+=("${!}")
+			logs+=("${log}")
+			cid=$((cid + 1))
+			printinfo "Follow the VM with: tail -f '${logs_dir}/${log}'"
+		done
+	done
+
+	for pid in "${pids[@]}"; do
+		wait "${pid}" || rc=${?}
+	done
+
+	for log in "${logs[@]}"; do
+		printinfo "==> ${logs_dir}/${log} <=="
+		cat "${logs_dir}/${log}"
+	done
+
+	print_summaries "${results[@]}"
+	exit ${rc}
+}
+
 go_perf() {
 	local mode="${1}" perf_params arg build_only=0
 	shift
@@ -2645,7 +2705,7 @@ usage() {
 	echo
 	echo " - normal: without the debug kconfig"
 	echo " - debug: with debug kconfig"
-	echo " - all: both 'normal' and 'debug' modes, without BTF support"
+	echo " - all: both 'normal' and 'debug' modes, in parallel, without BTF support"
 	echo " - btf-normal: without the debug kconfig, but with BTF support"
 	echo " - btf-debug: with the debug kconfig, and with BTF support"
 	echo " - btf-all: both 'normal' and 'debug' modes, with BTF support"
@@ -2737,14 +2797,7 @@ case "${INPUT_MODE}" in
 	go_expect "btf-debug" "${@}"
 	;;
 "expect" | "all" | "expect-all" | "auto-all")
-	rc=0
-	results=("$(_get_results_dir "normal")")
-	INPUT_MODE="auto-normal" "${0}" "${@}" || rc=${?}
-	results+=("$(_get_results_dir "debug")")
-	wait_prev_vm 100 || true
-	INPUT_MODE="auto-debug" "${0}" "${@}" || rc=${?}
-	print_summaries "${results[@]}"
-	exit ${rc}
+	go_expect_all "${@}"
 	;;
 "expect-btf-all" | "auto-btf-all")
 	rc=0

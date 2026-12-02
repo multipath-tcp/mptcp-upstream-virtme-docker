@@ -21,7 +21,10 @@ When launching the docker image, you have to specify the mode you want to use:
   automatic tests from the VM:
   - `auto-normal`: With a non-debug kernel config.
   - `auto-debug`: With a debug kernel config.
-  - `auto-all`: First with a non-debug, then a debug kernel config.
+  - `auto-all`: Build a non-debug, then a debug kernel config, then run the
+    tests from one VM per config, in parallel. With
+    `INPUT_VIRTME_EXEC_RUN=/dev/null` (all tests), `mptcp_join.sh` runs in a
+    dedicated VM per config.
   - `auto-btf-normal`: With BTF support (needed for BPF features), no debug.
   - `auto-btf-debug`: With BTF support (needed for BPF features), with debug.
   - `auto-btf-all`: With BTF support, first without debug, then with debug.
