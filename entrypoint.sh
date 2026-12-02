@@ -1580,7 +1580,7 @@ EOF
 
 	cat <<EOF >"${VIRTME_SCRIPT_TIMEOUT_GDB}"
 set output-radix 16
-target remote localhost:1234
+target remote localhost:$((1234 + INPUT_VSOCK_CID - DEFAULT_VSOCK_CID))
 l
 bt full
 info frame
@@ -1611,7 +1611,7 @@ for {set boot 0} {\$boot < \$max_boot} {incr boot 1} {
 		if {\$unexp_stop == 0} {
 			set timeout "60"
 			send_user "$(log_section_start_no_color "Timeout: Getting more info via GDB")\n"
-			spawn gdb-multiarch --batch -x "${VIRTME_SCRIPT_TIMEOUT_GDB}" vmlinux
+			spawn gdb-multiarch --batch -x "${VIRTME_SCRIPT_TIMEOUT_GDB}" "${VIRTME_BUILD_DIR}/vmlinux"
 			expect {
 				"detached" {
 					send_user "Timeout: Getting more info via GDB: end\n"
@@ -1768,7 +1768,7 @@ expect {
 		send_user "\n$(log_section_end)"
 
 		send_user "$(log_section_start_no_color "Timeout: Getting more info via GDB")\n"
-		spawn gdb-multiarch --batch -x "${VIRTME_SCRIPT_TIMEOUT_GDB}" vmlinux
+		spawn gdb-multiarch --batch -x "${VIRTME_SCRIPT_TIMEOUT_GDB}" "${VIRTME_BUILD_DIR}/vmlinux"
 		expect {
 			"detached" {
 				send_user "Timeout: Getting more info via GDB: end\n"
