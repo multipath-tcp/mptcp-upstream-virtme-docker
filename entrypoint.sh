@@ -2470,11 +2470,12 @@ go_expect_all() {
 	# e.g. Ctrl+C: the VMs are stopped, then their logs and summaries are displayed
 	trap '' INT
 
+	set_trace_off
 	for mode in normal debug; do
 		for i in "${!only[@]}"; do
 			[ "${#pids[@]}" -eq 0 ] || sleep 1
 			log="${mode}_${cid}.log"
-			printinfo "Start: vm auto ${mode} (CID ${cid}${only[i]:+, only ${only[i]}}${except[i]:+, except ${except[i]}}): ${log}"
+			printinfo "Start: vm auto ${mode} (CID ${cid}${only[i]:+, only ${only[i]}}${except[i]:+, except ${except[i]}})"
 			results+=("$(INPUT_VSOCK_CID="${cid}" _get_results_dir "${mode}")")
 			INPUT_MODE="vm" \
 				INPUT_VSOCK_CID="${cid}" \
@@ -2486,7 +2487,7 @@ go_expect_all() {
 			pids+=("${!}")
 			logs+=("${log}")
 			cid=$((cid + 1))
-			printinfo "Follow the VM with: tail -f '${logs_dir}/${log}'"
+			printinfo "\ttail -f '${logs_dir}/${log}'\n"
 		done
 	done
 
@@ -2495,7 +2496,7 @@ go_expect_all() {
 	done
 
 	for log in "${logs[@]}"; do
-		printinfo "==> ${logs_dir}/${log} <=="
+		printinfo "\n\n\t==> ${logs_dir}/${log} <==\n\n"
 		cat "${logs_dir}/${log}"
 	done
 
