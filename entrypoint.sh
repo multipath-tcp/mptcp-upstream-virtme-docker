@@ -2458,7 +2458,8 @@ go_expect_all() {
 
 	# all tests: the longest one in a dedicated VM
 	if [ "${VIRTME_EXEC_RUN}" = "/dev/null" ] &&
-		[ -z "${INPUT_RUN_TESTS_ONLY}${INPUT_RUN_TESTS_EXCEPT}" ]; then
+		[ -z "${INPUT_RUN_TESTS_ONLY}${INPUT_RUN_TESTS_EXCEPT}" ] &&
+		[ "$(nproc)" -ge $((${INPUT_CPUS:=4} * 4)) ]; then
 		only=("selftest_mptcp_join" "")
 		except=("" "selftest_mptcp_join")
 	fi
@@ -2471,6 +2472,7 @@ go_expect_all() {
 	trap '' INT
 
 	set_trace_off
+	date -R
 	for mode in normal debug; do
 		for i in "${!only[@]}"; do
 			[ "${#pids[@]}" -eq 0 ] || sleep 1
