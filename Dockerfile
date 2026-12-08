@@ -36,6 +36,7 @@ RUN apt-get update && \
 		python3-jsonschema python3-pexpect python3-scipy \
 		nvme-cli fio keyutils ktls-utils libnss-myhostname \
 		nbd-client nbd-server \
+		netsniff-ng \
 		&& \
 	apt-get clean
 
